@@ -48,7 +48,7 @@ Ontario's `{python} n_munis` municipalities were home to **`{python} f"{total_20
 The data is the `towny` dataset from [Great Tables](https://posit-dev.github.io/great-tables/), with one row per municipality and census counts from 1996 to 2021.
 
 ```{python}
-#| label: densest-prep
+#| label: prep-densest
 densest = (
     towny.sort("density_2021", descending=True)
     .head(10)
@@ -83,25 +83,13 @@ n_peel_york = densest.filter(pl.col("census_div").is_in(["Peel", "York"])).heigh
 ```{python}
 #| label: tbl-densest
 #| tbl-cap: "The ten densest municipalities in Ontario, 2021"
-(
-    GT(densest, rowname_col="name")
-    .tab_stubhead(label="Municipality")
-    .cols_label(
-        census_div="Census division",
-        population_2021="Population",
-        density_2021="People per {{km^2}}",
-        pop_change_1996_2021_pct="25-year change",
-    )
-    .fmt_integer(columns=["population_2021", "density_2021"])
-    .fmt_percent(columns="pop_change_1996_2021_pct", decimals=1, force_sign=True)
-)
+GT(densest)
 ```
 
-### By region
+### Population by census division
 
 ```{python}
-#| label: tbl-divisions
-#| tbl-cap: "The eight most populous census divisions"
+#| label: prep-divisions
 by_division = (
     towny.group_by("census_div")
     .agg(
@@ -112,17 +100,10 @@ by_division = (
     .with_columns(change=pl.col("pop_2021") / pl.col("pop_2016") - 1)
     .sort("pop_2021", descending=True)
 )
+```
 
-(
-    GT(by_division.head(8), rowname_col="census_div")
-    .tab_stubhead(label="Census division")
-    .cols_label(
-        n="Municipalities",
-        pop_2016="Population, 2016",
-        pop_2021="Population, 2021",
-        change="5-yr change",
-    )
-    .fmt_integer(columns=["n", "pop_2016", "pop_2021"])
-    .fmt_percent(columns="change", decimals=1, force_sign=True)
-)
+```{python}
+#| label: tbl-divisions
+#| tbl-cap: "The eight most populous census divisions"
+GT(by_division)
 ```

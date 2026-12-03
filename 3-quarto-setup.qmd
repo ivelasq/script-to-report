@@ -16,7 +16,7 @@ towny = data.pl.towny.with_columns(
 ```
 
 ```{python}
-#| label: densest-prep
+#| label: prep-densest
 densest = (
     towny.sort("density_2021", descending=True)
     .head(10)
@@ -39,17 +39,15 @@ fast_growth = f"{fastest['pop_change_1996_2021_pct']:+.0%}"
 n_peel_york = densest.filter(pl.col("census_div").is_in(["Peel", "York"])).height
 ```
 
-**`{python} top_name`** is Ontario's densest municipality, at **`{python} top_density`** people per km². But **`{python} fast_name`** grew the most since 1996 (**`{python} fast_growth`**), and **`{python} n_peel_york` of the ten** densest sit in just two census divisions, Peel and York.
-
 ```{python}
-#| label: densest-table
+#| label: tbl-densest
 densest
 ```
 
 ## Population by census division
 
 ```{python}
-#| label: by-division-prep
+#| label: prep-divisions
 by_division = (
     towny.group_by("census_div")
     .agg(
@@ -64,6 +62,6 @@ by_division = (
 ```
 
 ```{python}
-#| label: by-division-table
+#| label: tbl-divisions
 by_division
 ```
