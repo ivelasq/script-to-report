@@ -107,3 +107,5 @@ by_division = (
 #| tbl-cap: "The eight most populous census divisions"
 GT(by_division)
 ```
+
+You can references tables within the text: @tbl-densest.
