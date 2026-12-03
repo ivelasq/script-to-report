@@ -1,0 +1,128 @@
+---
+title: "Ontario Municipal Growth Review"
+subtitle: "Population change across Ontario's municipalities, 1996–2021"
+author: "Rich Iannone"
+date: today
+date-format: long
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: true
+    code-summary: "Show the code"
+    theme: cosmo
+    embed-resources: true
+jupyter: python3
+execute:
+  warning: false
+---
+
+## Introduction {#sec-introduction}
+
+This report summarizes population change across Ontario's municipalities between the 1996 and 2021 Censuses, with a focus on the province's densest places and largest census divisions.
+
+## Summary {#sec-summary}
+
+```{python}
+#| label: setup
+#| code-summary: "Setup: load packages and prepare the data"
+import polars as pl
+from great_tables import GT, data
+
+towny = data.pl.towny.with_columns(
+    pop_change_1996_2021_pct=pl.col("population_2021") / pl.col("population_1996") - 1,
+)
+
+# Headline figures, referenced inline in the prose below
+n_munis = towny.height
+total_1996 = towny["population_1996"].sum()
+total_2021 = towny["population_2021"].sum()
+n_declined = towny.filter(pl.col("pop_change_2016_2021_pct") < 0).height
+
+```
+
+Ontario's `{python} n_munis` municipalities were home to **`{python} f"{total_2021 / 1e6:.1f}"` million people** at the 2021 Census, up `{python} f"{total_2021 / total_1996 - 1:.1%}"` from 1996.
+
+## Data and methods
+
+The data is the `towny` dataset from [Great Tables](https://posit-dev.github.io/great-tables/), with one row per municipality and census counts from 1996 to 2021.
+
+```{python}
+#| label: densest-prep
+densest = (
+    towny.sort("density_2021", descending=True)
+    .head(10)
+    .select(
+        "name",
+        "census_div",
+        "population_2021",
+        "density_2021",
+        "pop_change_1996_2021_pct",
+    )
+)
+
+top = densest.row(0, named=True)
+top_name = top["name"]
+top_density = f"{top['density_2021']:,.0f}"
+fastest = densest.sort("pop_change_1996_2021_pct", descending=True).row(0, named=True)
+fast_name = fastest["name"]
+fast_growth = f"{fastest['pop_change_1996_2021_pct']:+.0%}"
+n_peel_york = densest.filter(pl.col("census_div").is_in(["Peel", "York"])).height
+```
+
+::: {.callout-important}
+## Key findings
+
+1. **`{python} top_name`** is Ontario's densest municipality, at `{python} top_density` people per km².
+2. **`{python} fast_name`** grew the most of the ten densest since 1996 (`{python} fast_growth`).
+3. **`{python} n_peel_york` of the ten** densest municipalities sit in just two census divisions, Peel and York.
+:::
+
+## Headline tables
+
+```{python}
+#| label: tbl-densest
+#| tbl-cap: "The ten densest municipalities in Ontario, 2021"
+(
+    GT(densest, rowname_col="name")
+    .tab_stubhead(label="Municipality")
+    .cols_label(
+        census_div="Census division",
+        population_2021="Population",
+        density_2021="People per {{km^2}}",
+        pop_change_1996_2021_pct="25-year change",
+    )
+    .fmt_integer(columns=["population_2021", "density_2021"])
+    .fmt_percent(columns="pop_change_1996_2021_pct", decimals=1, force_sign=True)
+)
+```
+
+### By region
+
+```{python}
+#| label: tbl-divisions
+#| tbl-cap: "The eight most populous census divisions"
+by_division = (
+    towny.group_by("census_div")
+    .agg(
+        n=pl.len(),
+        pop_2016=pl.col("population_2016").sum(),
+        pop_2021=pl.col("population_2021").sum(),
+    )
+    .with_columns(change=pl.col("pop_2021") / pl.col("pop_2016") - 1)
+    .sort("pop_2021", descending=True)
+)
+
+(
+    GT(by_division.head(8), rowname_col="census_div")
+    .tab_stubhead(label="Census division")
+    .cols_label(
+        n="Municipalities",
+        pop_2016="Population, 2016",
+        pop_2021="Population, 2021",
+        change="5-yr change",
+    )
+    .fmt_integer(columns=["n", "pop_2016", "pop_2021"])
+    .fmt_percent(columns="change", decimals=1, force_sign=True)
+)
+```

@@ -12,3 +12,4 @@ wheels/
 .posit/
 *.html
 *.quarto_ipynb
+*_files/

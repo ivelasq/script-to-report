@@ -8,5 +8,9 @@ dependencies = [
     "great-tables>=1.2.0",
     "jupyter>=1.1.1",
     "pandas>=3.1.2",
+    "polars>=2.2.0",
     "pyyaml>=6.0.4",
 ]
+
+[tool.uv.sources]
+great-tables = { git = "https://github.com/posit-dev/great-tables" }

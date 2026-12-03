@@ -1,0 +1,377 @@
+---
+title: "Ontario Municipal Growth Review (Brief)"
+subtitle: "Population change across Ontario's municipalities, 1996–2021"
+author:
+  - name: Richard Iannone
+    affiliation: Posit, PBC
+date: today
+date-format: long
+abstract: |
+  A short version of the full growth review: the headline numbers, two **static tables**, and
+  an **interactive explorer** of every municipality in Ontario, in one Quarto document that's
+  published to Posit Connect.
+format:
+  html:
+    toc: true
+    toc-location: left
+    toc-title: "Contents"
+    number-sections: true
+    code-fold: true
+    code-summary: "Show the code"
+    theme: cosmo
+    reference-location: margin
+html-table-processing: none
+jupyter: python3
+execute:
+  warning: false
+---
+
+::: {.callout-note appearance="simple"}
+## Internal use only
+
+This brief is for internal planning discussions and shouldn't be quoted externally without review.
+:::
+
+## Introduction {#sec-intro}
+
+This report summarizes population change across Ontario's municipalities between the 1996 and 2021 Censuses, with a focus on the province's densest places and largest census divisions.
+
+## Summary {#sec-summary}
+
+```{python}
+#| label: setup
+#| code-summary: "Setup: load packages and prepare the data"
+
+import polars as pl
+import polars.selectors as cs
+from great_tables import GT, GTI, data, html, loc, md, style, vals
+
+pop_cols = [f"population_{yr}" for yr in [1996, 2001, 2006, 2011, 2016, 2021]]
+
+towny = data.pl.towny.with_columns(
+    pop_change_1996_2021_pct=pl.col("population_2021") / pl.col("population_1996") - 1,
+    pop_trend=pl.concat_list(pop_cols),
+)
+
+# Headline figures, referenced inline in the prose below
+n_munis = towny.height
+total_1996 = towny["population_1996"].sum()
+total_2016 = towny["population_2016"].sum()
+total_2021 = towny["population_2021"].sum()
+n_declined = towny.filter(pl.col("pop_change_2016_2021_pct") < 0).height
+city_share = (
+    towny.filter(pl.col("csd_type") == "city")["population_2021"].sum() / total_2021
+)
+fastest = (
+    towny.filter(pl.col("population_2021") >= 10_000)
+    .sort("pop_change_2016_2021_pct", descending=True)
+    .row(0, named=True)
+)
+```
+
+Ontario's `{python} n_munis` municipalities were home to **`{python} f"{total_2021 / 1e6:.1f}"`
+million people** at the 2021 Census, up `{python} f"{total_2021 / total_1996 - 1:.1%}"` from
+1996.
+
+::: {.grid}
+
+::: {.g-col-12 .g-col-md-4 .border .rounded-3 .p-3 .text-center}
+[`{python} f"{total_2021 / 1e6:.2f}"`M]{.display-6 .fw-bold}
+
+Residents in 2021
+:::
+
+::: {.g-col-12 .g-col-md-4 .border .rounded-3 .p-3 .text-center}
+[`{python} f"{total_2021 / total_2016 - 1:+.1%}"`]{.display-6 .fw-bold}
+
+Growth since 2016
+:::
+
+::: {.g-col-12 .g-col-md-4 .border .rounded-3 .p-3 .text-center}
+[`{python} n_declined`]{.display-6 .fw-bold}
+
+Municipalities that shrank, 2016–2021
+:::
+
+:::
+
+::: {.callout-important}
+## Key findings
+
+1. **Growth is concentrated in cities**, which hold `{python} f"{city_share:.0%}"` of the
+   province's population (see @tbl-types).
+2. **The fastest growth is on the urban fringe.** *`{python} fastest["name"]`*
+   (`{python} fastest["census_div"]`) grew by
+   `{python} f"{fastest['pop_change_2016_2021_pct']:.1%}"` in five years.
+3. **Decline is widespread but shallow**, and concentrated in small northern communities.
+:::
+
+## Data and methods {#sec-methods}
+
+The data is the `towny` dataset from [Great Tables](https://posit-dev.github.io/great-tables/),
+with one row per municipality and census counts from 1996 to 2021.[^census] Two terms come up
+often:
+
+Single-tier municipality
+: Delivers all local services itself (e.g., Toronto, Ottawa).
+
+Lower-tier municipality
+: Shares services with an upper-tier county or region (e.g., Mississauga within Peel).
+
+Percentage change between censuses is $\Delta_{\%} = (P_{t_1} - P_{t_0}) / P_{t_0}$.
+
+[^census]: Statistics Canada, Census of Population, 1996 to 2021.
+
+::: {.callout-warning collapse="true"}
+## Data caveats (click to expand)
+
+- Three small municipalities have no 1996 or 2001 counts; the effect on totals is negligible.
+- Long-run changes may reflect boundary changes (amalgamations) as well as actual growth.
+:::
+
+## Headline tables {#sec-tables}
+
+> Static tables carry the narrative: each one is small and makes one point.
+
+::: {.panel-tabset}
+
+### By type
+
+```{python}
+#| label: tbl-types
+#| tbl-cap: "Population and land area by type of municipality, 1996 and 2021"
+
+by_type = (
+    towny.group_by("csd_type")
+    .agg(
+        n=pl.len(),
+        pop_1996=pl.col("population_1996").sum(),
+        pop_2021=pl.col("population_2021").sum(),
+        land_area=pl.col("land_area_km2").sum().round().cast(pl.Int64),
+    )
+    .with_columns(change=pl.col("pop_2021") / pl.col("pop_1996") - 1)
+    .sort("pop_2021", descending=True)
+)
+
+
+def fmt_total(x):
+    # Counts are integers and rates are floats in the "Ontario" summary row
+    return (
+        vals.fmt_integer(x)
+        if isinstance(x[0], int)
+        else vals.fmt_percent(x, decimals=1)
+    )
+
+
+(
+    GT(by_type, rowname_col="csd_type")
+    .tab_stubhead(label="Type")
+    .tab_spanner(label="Population", columns=["pop_1996", "pop_2021", "change"])
+    .cols_label(
+        n="Municipalities",
+        pop_1996="1996",
+        pop_2021="2021",
+        change="Change",
+        land_area=html("Land area<br>(km<sup>2</sup>)"),
+    )
+    .fmt_integer(columns=["n", "pop_1996", "pop_2021", "land_area"])
+    .fmt_percent(columns="change", decimals=1)
+    .text_transform(locations=loc.stub(), fn=lambda x: x.title())
+    .grand_summary_rows(
+        fns={
+            "Ontario": [
+                pl.col("n", "pop_1996", "pop_2021", "land_area").sum(),
+                (pl.col("pop_2021").sum() / pl.col("pop_1996").sum() - 1).alias(
+                    "change"
+                ),
+            ]
+        },
+        fmt=fmt_total,
+    )
+    .data_color(columns="change", palette="Greens")
+    .tab_style(style=style.text(weight="bold"), locations=loc.grand_summary())
+    .opt_stylize(style=1, color="gray")
+)
+```
+
+### Largest ten
+
+```{python}
+#| label: largest-munis
+
+(
+    GT(
+        towny.sort("population_2021", descending=True)
+        .head(10)
+        .select(
+            "name",
+            "census_div",
+            "population_2021",
+            "pop_trend",
+            "pop_change_2016_2021_pct",
+            "pop_change_1996_2021_pct",
+        ),
+        rowname_col="name",
+    )
+    .tab_header(
+        title="Ontario's ten largest municipalities",
+        subtitle=md("Ranked by population at the **2021 Census**"),
+    )
+    .tab_stubhead(label="Municipality")
+    .tab_spanner(label="Population", columns=["population_2021", "pop_trend"])
+    .tab_spanner(label="Change", columns=cs.ends_with("_pct"))
+    .cols_label(
+        census_div="Census division",
+        population_2021="2021",
+        pop_trend="1996–2021",
+        pop_change_2016_2021_pct="5-year",
+        pop_change_1996_2021_pct="25-year",
+    )
+    .fmt_integer(columns="population_2021")
+    .fmt_percent(columns=cs.ends_with("_pct"), decimals=1, force_sign=True)
+    .fmt_nanoplot(columns="pop_trend", plot_type="line")
+    .data_color(
+        columns="pop_change_2016_2021_pct",
+        palette=["#C0392B", "#F7F7F7", "#1E8449"],
+        domain=[-0.12, 0.12],
+    )
+    .opt_stylize(style=3, color="blue")
+)
+```
+
+:::
+
+Cities supply about three quarters of the growth since 1996, but towns grew fastest in relative
+terms. Among the ten largest, only **Mississauga** shrank between 2016 and 2021.
+
+## Explore by region {#sec-explore}
+
+The two tables below are interactive `GTI` tables, and they're **linked**: select census
+divisions in the first, and the explorer below it shows only their municipalities.
+
+1. **Select** one or more census divisions with the checkboxes.
+2. **Filter** with the button in any column label of the explorer, or **search** with
+   {{< kbd / >}} ({{< kbd Esc >}} clears it).
+3. **Expand a row** with the arrow in its first cell for a short profile of the municipality.
+
+```{python}
+#| label: divisions
+
+by_division = (
+    towny.group_by("census_div")
+    .agg(
+        n=pl.len(),
+        pop_2016=pl.col("population_2016").sum(),
+        pop_2021=pl.col("population_2021").sum(),
+    )
+    .with_columns(change=pl.col("pop_2021") / pl.col("pop_2016") - 1)
+    .sort("pop_2021", descending=True)
+)
+
+(
+    GTI(by_division, rowname_col="census_div", id="census-divs")
+    .tab_header(title="Census divisions", subtitle="Select rows to filter the explorer")
+    .tab_stubhead(label="Census division")
+    .cols_hide(columns="pop_2016")
+    .cols_label(n="Municipalities", pop_2021="Population, 2021", change="5-yr change")
+    .fmt_integer(columns=["n", "pop_2021"])
+    .fmt_percent(columns="change", decimals=1, force_sign=True)
+    .data_color(
+        columns="change",
+        palette=["#C0392B", "#F7F7F7", "#1E8449"],
+        domain=[-0.15, 0.15],
+    )
+    .i_selection("multiple")
+    .i_link("region", on="census_div")
+    .i_pagination(page_size=8, page_sizes=None)
+    .i_display(compact=True)
+)
+```
+
+```{python}
+#| label: explorer
+#| column: page
+
+
+def muni_profile(row):
+    """Build the text shown when a reader expands a municipality's row."""
+    text = (
+        f"**{row['name']}** is a {row['status']} {row['csd_type']} in the "
+        f"*{row['census_div']}* census division, covering {row['land_area_km2']:,.1f} km². "
+    )
+    if row["website"] is not None:
+        text += f"[Visit the municipal website]({row['website']})."
+    return md(text)
+
+
+(
+    GTI(
+        towny.select(
+            "name",
+            "status",
+            "csd_type",
+            "census_div",
+            "population_2021",
+            "pop_change_2016_2021_pct",
+            "density_2021",
+            "land_area_km2",
+            "website",
+        ),
+        rowname_col="name",
+        id="towny",
+    )
+    .tab_header(title="Ontario municipalities, 2021")
+    .tab_stubhead(label="Municipality")
+    .cols_label(
+        status="Status",
+        csd_type="Type",
+        census_div="Census division",
+        population_2021="Population",
+        pop_change_2016_2021_pct="5-yr change",
+        density_2021="Density",
+    )
+    .cols_hide(columns=["land_area_km2", "website"])
+    .fmt_integer(columns=["population_2021", "density_2021"])
+    .fmt_percent(columns="pop_change_2016_2021_pct", decimals=1, force_sign=True)
+    .sub_missing(missing_text="—")
+    .text_transform(locations=loc.body(columns="csd_type"), fn=lambda x: x.title())
+    .i_cols_filter(columns=["status", "csd_type"], type="facet")
+    .i_cols_filter(
+        columns=["population_2021", "pop_change_2016_2021_pct"], type="range"
+    )
+    .i_cols_profile(
+        columns=["status", "csd_type", "population_2021", "pop_change_2016_2021_pct"]
+    )
+    .i_row_details(muni_profile)
+    .i_link("region", on="census_div")
+    .i_pagination(page_size=15, page_sizes=[15, 30, 60])
+    .i_display(compact=True)
+    .i_view(sort="-population_2021")
+    .i_view_state()
+    .i_export(["csv", "clipboard"], filename="ontario-municipalities")
+)
+```
+
+::: {.callout-tip}
+## Share what you found
+
+The explorer keeps its filters and sort in the page's URL, so you can send a colleague a link
+to exactly what you're looking at.
+:::
+
+## Next steps {#sec-next-steps}
+
+- [x] Headline tables and interactive explorer
+- [ ] Add a map of growth by census division
+- [ ] Revisit with 2026 Census counts once they're released
+
+For the full analysis, including fastest-growing and declining municipalities and population
+density, see the complete *Ontario Municipal Growth Review*.
+
+## Appendix {.appendix}
+
+Published to Posit Connect from this folder with:
+
+``` bash
+rsconnect deploy quarto 5-final-report.qmd --name posit-it --title "Ontario Municipal Growth Review (Brief)"
+```

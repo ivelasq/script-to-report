@@ -20,27 +20,33 @@ execute:
 ```{python}
 #| label: setup
 #| include: false
+import subprocess
+import sys
+from datetime import date
 from pathlib import Path
-from great_tables import GT, data, loc, style
-import pandas as pd
 
-towny = data.pd.towny
+import polars as pl
+from great_tables import GT, data
+
+towny = data.pl.towny.with_columns(
+    pop_change_1996_2021_pct=pl.col("population_2021") / pl.col("population_1996") - 1,
+)
 
 
-def show_source(path):
+def show_source(path, lang="python"):
     """Print a file's contents as a Markdown code block."""
-    print("```python\n" + Path(path).read_text() + "\n```")
+    print(f"````{lang}\n" + Path(path).read_text() + "\n````")
 ```
 
-You already write good Python. This page takes one small analysis and walks it through five stages, ending at the report you are reading right now. Every table below is live output from the code behind it: click **Show code** on any block, or use the **</> Code** menu at the top right to view or download the whole source.
+You already write good Python. This page takes one small analysis and walks it through five stages, from a script that prints to the terminal to a published report with interactive tables. Each stage is a file in this folder, named `1-` through `5-`, and every table below is live output from the code behind it. Click **Show code** on any block, or use the **</> Code** menu at the top right to view the whole source.
 
 ::: {.callout-tip title="The dataset"}
-`towny` ships with Great Tables: all 414 of Ontario's municipalities, with census populations from 1996 to 2021, land area, website, and census division. It's adapted from the [Ontario municipalities example](https://posit-dev.github.io/great-tables/examples/social/ontario-municipalities/) in the Great Tables docs.
+`towny` ships with Great Tables: all 414 of Ontario's municipalities, with census populations from 1996 to 2021, land area, website, and census division. It's adapted from the [Ontario municipalities example](https://posit-dev.github.io/great-tables/examples/social/ontario-municipalities/){target="_blank"} in the Great Tables docs. Every stage uses [Polars](https://pola.rs/){target="_blank"} and the same object names, so you can diff one file against the next.
 :::
 
 # Stage 1: The script you already have {#sec-script}
 
-Here is a normal analysis script. It runs, it prints, and the result lives in your terminal.
+Here is a normal analysis script, `1-script.py`. It runs, it prints, and the result lives in your terminal.
 
 ::: {.panel-tabset}
 
@@ -49,7 +55,7 @@ Here is a normal analysis script. It runs, it prints, and the result lives in yo
 ```{python}
 #| echo: false
 #| output: asis
-show_source("1_script.py")
+show_source("1-script.py")
 ```
 
 ## What it prints
@@ -57,198 +63,173 @@ show_source("1_script.py")
 ```{python}
 #| echo: false
 #| output: asis
-import subprocess, sys
-
 out = subprocess.run(
-    [sys.executable, "1_script.py"], capture_output=True, text=True
+    [sys.executable, "1-script.py"], capture_output=True, text=True
 ).stdout
 print("```text\n" + out + "\n```")
 ```
 
 :::
 
-Nothing is wrong here. But try sending that output to a colleague. The numbers lack units, the growth is a raw decimal, and the context lives in your head.
+Nothing is wrong here. But try sending that output to a colleague. The numbers lack units, growth is a raw decimal, and the context lives in your head.
 
 # Stage 2: Add cell markers and Markdown comments {#sec-percent}
 
-The smallest possible step: put `# %%` above each chunk of code, and turn comments into Markdown with `# %% [markdown]`. Quarto can render that `.py` file as-is.
+The smallest possible step: put `# %%` above each chunk of code, and turn comments into Markdown with `# %% [markdown]`. Quarto can render `2-renderable-script.py` as-is.
 
 ```{python}
 #| echo: false
 #| output: asis
-show_source("2_percent_script.py")
+show_source("2-renderable-script.py")
 ```
 
 ```bash
-quarto render 2_percent_script.py --to html
+quarto render 2-renderable-script.py
 ```
 
-You now get an HTML page with headings, prose, code, and the last expression of each cell **displayed as a table** with no `print()`. Hidden-by-default code, `#| echo: false` options, and everything else below work in this format too. You haven't left your editor or your `.py` file.
+You now get an HTML page with headings, prose, code, and the last expression of each cell **displayed as a table**, with no `print()`. You haven't left your editor or your `.py` file.
 
-# Stage 3: Move to a `.qmd` and let prose lead {#sec-qmd}
+# Stage 3: Move to a `.qmd` {#sec-qmd}
 
-A `.qmd` file flips the emphasis: **Markdown is the default, code lives in fenced chunks.** That is what you are reading now. Chunk options go in `#|` comments:
+A `.qmd` file flips the emphasis: **Markdown is the default, and code lives in fenced chunks.** Chunk options go in `#|` comments. Here is `3-quarto-setup.qmd`:
 
-```` markdown
-```{{python}}
-#| label: tbl-densest
+```{python}
 #| echo: false
-densest
+#| output: asis
+show_source("3-quarto-setup.qmd", lang="markdown")
 ```
-````
 
-The big unlock is **inline code**. Numbers in the narrative are computed, so they never go stale.
+The big unlock is **inline code**. That chunk stores a few values, and prose can drop them in with `` `{{python}} top_name` ``:
 
 ```{python}
 #| label: densest-data
 densest = (
-    towny.nlargest(10, "density_2021")
-    .assign(
-        kind=lambda df: df["csd_type"].str.capitalize(),
-        growth=lambda df: df["population_2021"] / df["population_2001"] - 1,
+    towny.sort("density_2021", descending=True)
+    .head(10)
+    .select(
+        "name", "census_div", "population_2021", "density_2021", "pop_change_1996_2021_pct"
     )
-    .loc[
-        :,
-        [
-            "name",
-            "kind",
-            "census_div",
-            "land_area_km2",
-            "population_2021",
-            "density_2021",
-            "growth",
-            "website",
-        ],
-    ]
 )
 
-top = densest.iloc[0]
-fastest = densest.loc[densest["growth"].idxmax()]
-n_peel_york = int(densest["census_div"].isin(["Peel", "York"]).sum())
-top_name, fast_name = top["name"], fastest["name"]
+top = densest.row(0, named=True)
+top_name = top["name"]
 top_density = f"{top['density_2021']:,.0f}"
-fast_growth = f"{fastest['growth']:+.0%}"
+fastest = densest.sort("pop_change_1996_2021_pct", descending=True).row(0, named=True)
+fast_name = fastest["name"]
+fast_growth = f"{fastest['pop_change_1996_2021_pct']:+.0%}"
+n_peel_york = densest.filter(pl.col("census_div").is_in(["Peel", "York"])).height
 ```
 
-> **`{python} top_name`** is Ontario's densest municipality, at **`{python} top_density`** people per km². But **`{python} fast_name`** grew the most since 2001 (**`{python} fast_growth`**), and **`{python} n_peel_york` of the ten** densest sit in just two census divisions, Peel and York.
+> **`{python} top_name`** is Ontario's densest municipality, at **`{python} top_density`** people per km². But **`{python} fast_name`** grew the most since 1996 (**`{python} fast_growth`**), and **`{python} n_peel_york` of the ten** densest sit in just two census divisions, Peel and York.
 
 Change the data, re-render, and that paragraph rewrites itself.
 
-# Stage 4: Replace `print()` with Great Tables {#sec-gt}
+# Stage 4: Make it read like a report {#sec-report}
 
-A raw `DataFrame` is fine for exploring. For readers, [Great Tables](https://posit-dev.github.io/great-tables/) turns it into a presentable table, built up in small, readable steps. Here's the progression, starting from a bare `GT()` call.
+`4-growth-report.qmd` uses the same code, but now it's written for readers rather than for you. Three things change.
 
-## Step 4a: Just wrap it
+## Front matter does the formatting
+
+A title, subtitle, date, table of contents, numbered sections, a theme, and folded code all come from a few lines of YAML:
+
+```yaml
+title: "Ontario Municipal Growth Review"
+subtitle: "Population change across Ontario's municipalities, 1996–2021"
+date: today
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: true
+    theme: cosmo
+```
+
+## Callouts carry the headline
+
+Key findings go in a callout, filled with inline values so they stay current:
+
+```` markdown
+::: {.callout-important}
+## Key findings
+
+1. **`{{python}} top_name`** is Ontario's densest municipality, ...
+:::
+````
+
+## Great Tables replaces the raw DataFrame
+
+A DataFrame is fine for exploring. For readers, [Great Tables](https://posit-dev.github.io/great-tables/){target="_blank"} turns it into a presentable table in small steps. Start by wrapping it:
 
 ```{python}
 GT(densest.head(5))
 ```
 
-## Step 4b: Labels, units, number formats
-
-```{python}
-(
-    GT(densest.head(5), rowname_col="name")
-    .tab_stubhead(label="Municipality")
-    .cols_label(
-        kind="Type",
-        census_div="Census division",
-        land_area_km2="Area, {{km^2}}",
-        population_2021="Population",
-        density_2021="People per {{km^2}}",
-        growth="Growth since 2001",
-        website="Website",
-    )
-    .fmt_number(columns="land_area_km2", decimals=1)
-    .fmt_integer(columns=["population_2021", "density_2021"])
-    .fmt_percent(columns="growth", decimals=0, force_sign=True)
-)
-```
-
-Units come from `"{{km^2}}"` notation: no HTML needed. Formats change how values *display* while the underlying data stays numeric.
-
-## Step 4c: Add color, links, structure
-
-Now the full version. `data_color()` shades growth, `fmt_url()` makes websites clickable, and `tab_spanner()` groups columns.
+Then add labels and number formats. Formats change how values *display*, while the underlying data stays numeric:
 
 ```{python}
 #| label: tbl-densest
-#| tbl-cap: "The ten densest municipalities in Ontario, 2021."
+#| tbl-cap: "The ten densest municipalities in Ontario, 2021"
 (
     GT(densest, rowname_col="name")
-    .tab_header(
-        title="Ontario's Most Crowded Places",
-        subtitle="The ten municipalities with the most people per square kilometer in 2021",
-    )
     .tab_stubhead(label="Municipality")
-    .tab_spanner(label="In 2021", columns=["population_2021", "density_2021"])
     .cols_label(
-        kind="Type",
         census_div="Census division",
-        land_area_km2="Area, {{km^2}}",
         population_2021="Population",
         density_2021="People per {{km^2}}",
-        growth="Growth since 2001",
-        website="Website",
+        pop_change_1996_2021_pct="25-year change",
     )
-    .fmt_number(columns="land_area_km2", decimals=1)
     .fmt_integer(columns=["population_2021", "density_2021"])
-    .fmt_percent(columns="growth", decimals=0, force_sign=True)
-    .data_color(columns="growth", palette="Greens", domain=[0, densest["growth"].max()])
-    .fmt_url(
-        columns="website",
-        label=lambda url: url.removeprefix("https://").removeprefix("www."),
-    )
-    .tab_source_note("Source: the towny dataset, from the Canadian census.")
+    .fmt_percent(columns="pop_change_1996_2021_pct", decimals=1, force_sign=True)
 )
 ```
 
-@tbl-densest is a **cross-referenced table**: give a chunk a `tbl-` label and caption, and you can cite it from prose, and the numbering updates automatically. Brampton, next to Toronto, has doubled in size since 2001. Toronto itself grew 13%.
+@tbl-densest is a **cross-referenced table**: give a chunk a `tbl-` label and caption, cite it from prose, and the numbering updates automatically.
 
-# Stage 5: Go further than the original {#sec-more}
+# Stage 5: The full brief {#sec-brief}
 
-Once the pieces are in place, the report can say more than one table. Here is a second view: the eight most populous census divisions, with a **mini trend chart** in each row (`fmt_nanoplot()`), all without leaving Python.
+`5-final-report.qmd` is the finished product, published to Posit Connect. It adds stat cards, color scales, sparklines, and **interactive, linked tables**. Here's one piece, the census-division table with a mini trend chart in each row:
 
 ```{python}
 #| label: tbl-divisions
-#| tbl-cap: "Population trend by census division, 1996 to 2021."
-years = [1996, 2001, 2006, 2011, 2016, 2021]
-pop_cols = [f"population_{y}" for y in years]
+#| tbl-cap: "Population trend by census division, 1996 to 2021"
+pop_cols = [f"population_{yr}" for yr in [1996, 2001, 2006, 2011, 2016, 2021]]
 
-by_div = (
-    towny.groupby("census_div")[pop_cols]
-    .sum()
-    .assign(
-        n=towny.groupby("census_div").size(),
-        growth=lambda d: d["population_2021"] / d["population_1996"] - 1,
-        trend=lambda d: d[pop_cols].apply(lambda r: " ".join(map(str, r)), axis=1),
+by_division = (
+    towny.group_by("census_div")
+    .agg(
+        pl.len().alias("n"),
+        pl.col("population_2021").sum().alias("pop_2021"),
+        (pl.col("population_2021").sum() / pl.col("population_1996").sum() - 1).alias(
+            "change"
+        ),
+        *[pl.col(c).sum() for c in pop_cols],
     )
-    .sort_values("population_2021", ascending=False)
+    .with_columns(pop_trend=pl.concat_list(pop_cols))
+    .drop(pop_cols)
+    .sort("pop_2021", descending=True)
     .head(8)
-    .reset_index()
-    .loc[:, ["census_div", "n", "population_2021", "growth", "trend"]]
 )
 
 (
-    GT(by_div, rowname_col="census_div")
-    .tab_header(
-        title="Where Ontario's people live",
-        subtitle="Eight most populous census divisions",
-    )
+    GT(by_division, rowname_col="census_div")
     .tab_stubhead(label="Census division")
     .cols_label(
         n="Municipalities",
-        population_2021="Population, 2021",
-        growth="Growth since 1996",
-        trend="1996 to 2021",
+        pop_2021="Population, 2021",
+        change="25-year change",
+        pop_trend="1996–2021",
     )
-    .fmt_integer(columns=["n", "population_2021"])
-    .fmt_percent(columns="growth", decimals=0, force_sign=True)
-    .fmt_nanoplot(columns="trend", plot_type="line")
-    .data_color(columns="growth", palette="Blues")
-    .tab_style(style=style.text(weight="bold"), locations=loc.stub())
-    .tab_source_note("Population summed across each division's municipalities.")
+    .fmt_integer(columns=["n", "pop_2021"])
+    .fmt_percent(columns="change", decimals=0, force_sign=True)
+    .fmt_nanoplot(columns="pop_trend", plot_type="line")
+    .data_color(columns="change", palette="Blues")
 )
+```
+
+The full brief goes further with `GTI`, the interactive version of `GT`. Readers can select census divisions in one table to filter an explorer of every municipality, search, sort, and export to CSV. Publishing is one command:
+
+```bash
+rsconnect deploy quarto 5-final-report.qmd
 ```
 
 Other things you get nearly free with Quarto:
@@ -256,7 +237,7 @@ Other things you get nearly free with Quarto:
 - **Tabsets**, like the *script / output* pair in [Stage 1](#sec-script).
 - **Callouts** (the green tip near the top), **margin notes**, and **footnotes**.^[Footnotes show at the bottom of the page and appear on hover.]
 - **Code folding**, so executives read the story and analysts open the code.
-- **Cross-references** to tables, figures, and sections, like @tbl-densest and @sec-percent.
+- **Cross-references** to tables, figures, and sections, like @tbl-divisions and @sec-percent.
 - **Parameters**, so one `.qmd` produces a report per region, year, or customer.
 - **Multiple formats** from one source: add `pdf:` or `docx:` under `format:`, or turn the same file into slides with `revealjs`.
 
@@ -273,8 +254,8 @@ Other things you get nearly free with Quarto:
 #| echo: false
 #| output: asis
 print(f"""::: {{.callout-note title="Where to go next"}}
-- [Quarto: Get started](https://quarto.org/docs/get-started/)
-- [Great Tables user guide](https://posit-dev.github.io/great-tables/user-guide/introduction.html)
-- This report was rendered from Python {sys.version.split()[0]} with pandas {pd.__version__} on {pd.Timestamp.today():%B %d, %Y}.
+- [Quarto: Get started](https://quarto.org/docs/get-started/){{target="_blank"}}
+- [Great Tables user guide](https://posit-dev.github.io/great-tables/user-guide/introduction.html){{target="_blank"}}
+- This report was rendered from Python {sys.version.split()[0]} with Polars {pl.__version__} on {date.today():%B %d, %Y}.
 :::""")
 ```
