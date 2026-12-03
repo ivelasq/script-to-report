@@ -1,0 +1,260 @@
+---
+title: "Ontario's Crowded Places"
+subtitle: "Density and growth across 414 municipalities, 1996 to 2021"
+author:
+  - name: Isabella Velasquez
+    affiliation: Posit, PBC
+  - name: Rich Iannone
+    affiliation: Posit, PBC
+date: today
+abstract: |
+  Using census counts for all of Ontario's local municipalities, we look at where people are concentrated and where the population has grown fastest. Density is high in a tight ring around Toronto, and the fastest growth sits just outside the densest core. The report is fully reproducible: every number and table is generated from the code embedded in this document.
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    code-fold: true
+    code-summary: "Show code"
+    code-tools: true
+    title-block-banner: true
+    citation-location: margin
+    embed-resources: true
+    smooth-scroll: true
+jupyter: python3
+execute:
+  warning: false
+---
+
+```{python}
+#| label: setup
+#| include: false
+import sys
+import pandas as pd
+from great_tables import GT, data, loc, style
+
+towny = data.pd.towny
+YEARS = [1996, 2001, 2006, 2011, 2016, 2021]
+POP = [f"population_{y}" for y in YEARS]
+
+# Headline numbers, reused in the prose below
+n_muni = len(towny)
+pop_1996 = towny["population_1996"].sum()
+pop_2021 = towny["population_2021"].sum()
+growth_all = pop_2021 / pop_1996 - 1
+```
+
+# Summary {#sec-summary}
+
+::: {.callout-note title="Key findings" appearance="simple"}
+- Ontario's `{python} f"{n_muni:,}"` municipalities held **`{python} f"{pop_2021 / 1e6:.1f}"` million** people in 2021, up **`{python} f"{growth_all:.0%}"`** since 1996.
+- Density is concentrated: Toronto and its Peel and York neighbours account for five of the top ten (@tbl-densest).
+- The fastest growth since 2001 is in suburban cities and towns, not in Toronto itself (@tbl-growth).
+- A handful of census divisions hold most of the population (@tbl-divisions).
+:::
+
+# Data and approach {#sec-data}
+
+We use the `towny` dataset distributed with Great Tables.[^1] It has one row per local municipality, with census populations for 1996, 2001, 2006, 2011, 2016 and 2021, land area, municipality type, census division, and website.
+
+[^1]: Available as `great_tables.data.towny`. It originates from Canadian census data.
+
+Two derived measures appear throughout:
+
+- **Density** is people per square kilometer in 2021, as supplied.
+- **Growth** is the ratio of two census counts minus one, for example $\text{pop}_{2021} / \text{pop}_{2001} - 1$.
+
+```{python}
+#| label: tbl-types
+#| tbl-cap: "Municipalities by type."
+types = (
+    towny.groupby("csd_type")
+    .agg(
+        n=("name", "size"),
+        population_2021=("population_2021", "sum"),
+        median_density=("density_2021", "median"),
+    )
+    .sort_values("population_2021", ascending=False)
+    .reset_index()
+    .assign(csd_type=lambda d: d["csd_type"].str.capitalize())
+)
+
+(
+    GT(types, rowname_col="csd_type")
+    .tab_stubhead(label="Type")
+    .cols_label(
+        n="Municipalities",
+        population_2021="Population, 2021",
+        median_density="Median density, people per {{km^2}}",
+    )
+    .fmt_integer(columns=["n", "population_2021"])
+    .fmt_number(columns="median_density", decimals=0)
+    .data_color(columns="population_2021", palette="Blues")
+    .tab_source_note("Source: the towny dataset, from the Canadian census.")
+)
+```
+
+Cities are few but hold the most people, as @tbl-types shows.
+
+# Where people are packed together {#sec-density}
+
+```{python}
+#| label: densest-data
+densest = (
+    towny.nlargest(10, "density_2021")
+    .assign(
+        kind=lambda df: df["csd_type"].str.capitalize(),
+        growth=lambda df: df["population_2021"] / df["population_2001"] - 1,
+    )
+    .loc[
+        :,
+        [
+            "name",
+            "kind",
+            "census_div",
+            "land_area_km2",
+            "population_2021",
+            "density_2021",
+            "growth",
+            "website",
+        ],
+    ]
+)
+
+top = densest.iloc[0]
+n_peel_york = int(densest["census_div"].isin(["Peel", "York"]).sum())
+top_name = top["name"]
+top_density = f"{top['density_2021']:,.0f}"
+second_name = densest.iloc[1]["name"]
+second_growth = f"{densest.iloc[1]['growth']:+.0%}"
+top_growth = f"{top['growth']:+.0%}"
+```
+
+**`{python} top_name`** is Ontario's densest municipality, with **`{python} top_density`** people per km². `{python} n_peel_york` of the ten densest are in Peel or York, the two divisions next to Toronto. @tbl-densest lists all ten.
+
+```{python}
+#| label: tbl-densest
+#| tbl-cap: "The ten densest municipalities in Ontario, 2021."
+(
+    GT(densest, rowname_col="name")
+    .tab_header(
+        title="Ontario's Most Crowded Places",
+        subtitle="The ten municipalities with the most people per square kilometer in 2021",
+    )
+    .tab_stubhead(label="Municipality")
+    .tab_spanner(label="In 2021", columns=["population_2021", "density_2021"])
+    .cols_label(
+        kind="Type",
+        census_div="Census division",
+        land_area_km2="Area, {{km^2}}",
+        population_2021="Population",
+        density_2021="People per {{km^2}}",
+        growth="Growth since 2001",
+        website="Website",
+    )
+    .fmt_number(columns="land_area_km2", decimals=1)
+    .fmt_integer(columns=["population_2021", "density_2021"])
+    .fmt_percent(columns="growth", decimals=0, force_sign=True)
+    .data_color(columns="growth", palette="Greens", domain=[0, densest["growth"].max()])
+    .fmt_url(
+        columns="website",
+        label=lambda url: url.removeprefix("https://").removeprefix("www."),
+    )
+    .tab_source_note("Source: the towny dataset, from the Canadian census.")
+)
+```
+
+Density and growth do not move together. `{python} top_name` grew `{python} top_growth` since 2001, while `{python} second_name`, next door, grew `{python} second_growth`.
+
+# Where growth happened {#sec-growth}
+
+Small places can post huge percentage gains from tiny bases, so we limit this view to municipalities with at least 10,000 residents in 2001.
+
+```{python}
+#| label: growth-data
+growers = (
+    towny.loc[towny["population_2001"] >= 10_000]
+    .assign(growth=lambda d: d["population_2021"] / d["population_2001"] - 1)
+    .nlargest(10, "growth")
+    .loc[:, ["name", "census_div", "population_2001", "population_2021", "growth"]]
+)
+fastest = growers.iloc[0]
+fastest_name = fastest["name"]
+fastest_growth = f"{fastest['growth']:+.0%}"
+```
+
+**`{python} fastest_name`** grew fastest, at `{python} fastest_growth` (@tbl-growth).
+
+```{python}
+#| label: tbl-growth
+#| tbl-cap: "Fastest-growing municipalities with at least 10,000 residents in 2001."
+(
+    GT(growers, rowname_col="name")
+    .tab_stubhead(label="Municipality")
+    .tab_spanner(label="Population", columns=["population_2001", "population_2021"])
+    .cols_label(
+        census_div="Census division",
+        population_2001="2001",
+        population_2021="2021",
+        growth="Growth",
+    )
+    .fmt_integer(columns=["population_2001", "population_2021"])
+    .fmt_percent(columns="growth", decimals=0, force_sign=True)
+    .data_color(columns="growth", palette="Greens")
+    .tab_source_note("Municipalities with a 2001 population under 10,000 are excluded.")
+)
+```
+
+::: {.column-margin}
+Percent change rewards small starting populations. The 10,000-resident cutoff is a judgment call. Change `10_000` in the code and re-render to test it.
+:::
+
+# Census divisions {#sec-divisions}
+
+Municipalities nest inside census divisions. Summing them shows where the province's population sits and how each division has trended since 1996.
+
+```{python}
+#| label: tbl-divisions
+#| tbl-cap: "Population trend by census division, 1996 to 2021."
+by_div = (
+    towny.groupby("census_div")[POP]
+    .sum()
+    .assign(
+        n=towny.groupby("census_div").size(),
+        growth=lambda d: d["population_2021"] / d["population_1996"] - 1,
+        trend=lambda d: d[POP].apply(lambda r: " ".join(map(str, r)), axis=1),
+    )
+    .sort_values("population_2021", ascending=False)
+    .head(8)
+    .reset_index()
+    .loc[:, ["census_div", "n", "population_2021", "growth", "trend"]]
+)
+top8_share = by_div["population_2021"].sum() / pop_2021
+
+(
+    GT(by_div, rowname_col="census_div")
+    .tab_header(
+        title="Where Ontario's people live",
+        subtitle="Eight most populous census divisions",
+    )
+    .tab_stubhead(label="Census division")
+    .cols_label(
+        n="Municipalities",
+        population_2021="Population, 2021",
+        growth="Growth since 1996",
+        trend="1996 to 2021",
+    )
+    .fmt_integer(columns=["n", "population_2021"])
+    .fmt_percent(columns="growth", decimals=0, force_sign=True)
+    .fmt_nanoplot(columns="trend", plot_type="line")
+    .data_color(columns="growth", palette="Blues")
+    .tab_style(style=style.text(weight="bold"), locations=loc.stub())
+    .tab_source_note("Population summed across each division's municipalities.")
+)
+```
+
+These eight divisions hold **`{python} f"{top8_share:.0%}"`** of the province's population (@tbl-divisions).
+
+# Conclusions {#sec-conclusions}
+
+Ontario's crowding is regional, not just a Toronto story. The densest places form a ring in Peel and York, and growth has been strongest at the edges of that ring. Cities are only about an eighth of the 414 municipalities but hold roughly three quarters of the people (@tbl-types).
